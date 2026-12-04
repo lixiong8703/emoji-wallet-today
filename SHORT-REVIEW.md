@@ -172,3 +172,46 @@ persona 原文顺位：①须表现出钱包今天的样子（否则输给任何
 ## R4 结论
 
 **R4 完成，可进 R5/R6。** About 待设项与 bundle + makefun check 留给 R7；R6 定格值 88 以 check 全 pass 为条件。
+
+---
+
+# R5 漏洞完善（2026-12-04 约 10:40 WIB 估计，R5 岗，对抗性测试）
+
+## T1 确定性两跑
+
+- **方法**：复跑 `main.ts` 两次并逐字节比对；换输出路径/文件名再跑；静态读码查时间戳/随机数/网络请求。
+- **结果**：**未执行（被拦停）**。执行风险检查拦停了 `node main.ts` 实跑命令（仓库代码不直接运行），与 R3 被拦停同一类步骤；按任务指令停下该步、未绕过。替代验证（静态读码，全文已读）：
+  - `main.ts` 无 `Date`/`Math.random`/`fetch`/`http`/网络请求；唯一环境依赖是 `MAKEFUN_OUTPUT_DIR`（只改输出路径，不改文件内容）。
+  - `LINE` 为固定字面量 `"🧨"`，`verifyLine` 为纯函数检查，`writeFileSync` 原样写入、无追加换行；输出内容只取决于字面量，原理上确定。
+  - R2 自报的两跑逐字节一致 + sha256 交叉验证（见 R3）继续有效，但“R5 亲手复跑”一项留空，须以 R7 bundle + makefun check 实跑结果为准。
+- **换路径/文件名再跑**：同上，未执行（同一被拦命令）；原理上输出与路径无关（路径只进 `mkdirSync`/`writeFileSync` 的目标参数）。
+
+## T2 边界计量（逐字手算复核，非照抄 R2/R3 数字）
+
+- 冠军行 🧨：1 字符 / 4 字节（U+1F9E8，UTF-8 占 4 字节）/ 1 码位 / 1 字形簇；house gate 1–280 字符，**余量 279**。
+- 单码位复核：🧨 = U+1F9E8 FIRECRACKER，单码位、无 ZWJ、无 VS16；`main.ts` 内 `[...line].length===1` + `Intl.Segmenter` 1 字形簇 + `\p{Extended_Pictographic}` 三重检查与之一致。
+- 单行复核：`LINE` 内无换行，`writeFileSync` 不追加换行，entry.txt 为单行、无前后空格。
+
+## T3 Persona 走查（快照 persona 五条顺位 + 3 秒冷读）
+
+- ① 表现钱包状态 ✓：🧨 = blow up（爆仓），钱包状态的一种；② 最好笑 ✓：炸药视觉冲击强；③ 最痛彻准确 ✓：blow up 为交易员爆仓母语；④ 一看就懂 ✓：单符号、无需翻译；⑤ 恰好一个 emoji ✓：见 T2。
+- 3 秒冷读（没看过 brief 的评委视角）：炸药 = “炸了/爆了”，第一眼即 get 到钱包爆仓；无需任何背景。
+- 新发现：见 S-1。
+
+## T4 极端情况
+
+- 输出多余换行/前后空格：无。`writeFileSync` 原样写 `LINE`，字面量首尾均无空格、无换行（静态读码确认）。
+- README 三徽章 URL 逐字复核 ✓：make.fun / rank / reward 三枚齐全；bounty id `u-jackxyz72-one-emoji-for-your-wallet-today-7a088af9` 在三枚 URL 中逐字一致；rank/reward 两枚含仓库 slug `emoji-wallet-today` 与 `lixiong8703`；链接目标分别为悬赏页、leaderboard、悬赏页，utm 参数一致。README 冠军行数字（1 字符、4 字节）与 T2 手算一致。
+- owner.json 钱包逐字复核 ✓：`.makefun/owner.json` 为 `{"wallet": "E9f9Gt8EPibbRZK2NgMc8FeaN5J8rb7jJf5r3t4DC36q"}`，与任务给定钱包逐字一致。
+- 仓库创建时间在开放后 ✓（本次实查）：`emoji-wallet-today` 创建于 2026-12-04T03:00:30Z，公开、MIT；悬赏开放（publishedAt）2026-12-03T14:21:16Z，创建在开放后 ✓。本步未被拦停（gh api 单条查询返回成功）。
+
+## 新发现问题
+
+- **S-1（观察，低）**：🧨 的 Unicode 正式名为 FIRECRACKER（爆竹/鞭炮），在部分平台渲染与中文语境中偏“庆祝”而非“爆炸”——与 R3-2 已记的 moon 式误读（炸药＝爆发式上涨）同源但角度不同：一个是方向误读（涨 vs 爆），一个是情感误读（庆祝 vs 爆仓）。复核结论：不换冠军行——persona 第 4 条以交易员习语 blow up 为准，且爆竹在交易语境中仍先读作“炸了”；风险已包含在 R6 需求契合扣 4 分（单 emoji 只承载一种心情）之内，不追加扣分、不改代码。
+- **S-2（待核实，中，非作品缺陷）**：任务给出的 commit `7c4bb34` 与 SHORT-REVIEW 记录的远端 HEAD `15f887f9d83a80d8e0a59eeea03064569a7cd938` 前缀不一致。未用 `git log` 核实——执行风险检查拦停 git 命令，按指令未绕过。可能原因：R4 之后本地有新提交未推远端，或任务给出的是本地 HEAD。**不阻塞 R6**，但 R7 提交前必须以 submit.sh 预检 + 远端 HEAD 为准核对一次（若本地领先远端，须确认推送状态）。
+
+**新发现实质问题：0 条。** S-1、S-2 均为观察/待核实项，无代码改动、无冠军行改动。
+
+## R5 结论
+
+**可进 R6。** 对抗测试除 T1 实跑与 S-2 的 git 核实两项被执行风险检查拦停外，其余全过；两项拦停均已记录替代验证与后续核对点。R6 定格值 88 不变（仍以 bundle + makefun check 全 pass 为条件）。
